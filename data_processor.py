@@ -46,6 +46,10 @@ def preprocess_edf(file_path, window_sec=4, overlap_sec=2, target_fs=256):
         rename_dict[ch] = clean
     raw.rename_channels(rename_dict)
     
+    if int(raw.info['sfreq']) != target_fs:
+        print(f"Resampling from {int(raw.info['sfreq'])} Hz to {target_fs} Hz...")
+        raw.resample(target_fs, verbose=False)
+    
     # Filtering
     print("Applying filters (0.5-45 Hz bandpass, 60 Hz notch)...")
     raw.filter(l_freq=0.5, h_freq=45.0, fir_design='firwin', verbose=False)
@@ -61,6 +65,11 @@ def preprocess_edf(file_path, window_sec=4, overlap_sec=2, target_fs=256):
         # 1. Check if the bipolar channel already exists in the file (CHB-MIT standard)
         if target_bipolar in raw.ch_names:
             idx = raw.ch_names.index(target_bipolar)
+            data, _ = raw[idx, :]
+            bipolar_data.append(data[0])
+            ch_names.append(target_bipolar)
+        elif f"{target_bipolar}-0" in raw.ch_names:
+            idx = raw.ch_names.index(f"{target_bipolar}-0")
             data, _ = raw[idx, :]
             bipolar_data.append(data[0])
             ch_names.append(target_bipolar)

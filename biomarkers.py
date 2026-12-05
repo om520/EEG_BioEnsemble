@@ -12,12 +12,12 @@ def get_temporal_baseline(all_windows, seizure_start_idx, fs_windows=0.5):
     baseline_end   = max(0, baseline_end)
 
     if baseline_end - baseline_start < 30:  # Need at least 30 windows
-        baseline_start = 0
-        baseline_end   = min(len(all_windows), int(10 * 60 * fs_windows))
-
-    # If still not enough windows (e.g. seizure at the very start)
-    if baseline_end - baseline_start <= 0:
-        return all_windows[0:min(len(all_windows), 30)]
+        # Avoid windows 0..300 which may include the seizure; try a clean post-seizure window (5-10 min after)
+        post_start = int(seizure_start_idx + (5 * 60 * fs_windows))
+        post_end   = min(len(all_windows), int(seizure_start_idx + (10 * 60 * fs_windows)))
+        if post_end - post_start >= 30:
+            return all_windows[post_start:post_end]
+        return all_windows[0:0]
 
     return all_windows[baseline_start:baseline_end]
 
@@ -102,7 +102,9 @@ def compute_contrast_per_channel(seizure_bio, baseline_bio, n_seizure_windows, o
         seiz_mean = np.mean(seiz_vals, axis=0)    
         seiz_std  = np.std(seiz_vals, axis=0)     
 
-        z_scores = np.where(base_std > 1e-10, (seiz_mean - base_mean) / base_std, 0.0)
+        z_scores = np.zeros_like(base_mean, dtype=float)
+        valid = base_std > 1e-10
+        z_scores[valid] = (seiz_mean[valid] - base_mean[valid]) / base_std[valid]
         pooled = np.sqrt((base_std**2 + seiz_std**2) / 2) + 1e-12
         cohens_d = (seiz_mean - base_mean) / pooled  
 

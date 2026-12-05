@@ -1,4 +1,5 @@
 import os
+import random
 import torch
 import numpy as np
 from data_processor import download_edf, preprocess_edf
@@ -7,6 +8,12 @@ from model_transformer import EEGTransformer
 from model_unet import UNet1DModel
 from biomarkers import get_temporal_baseline, extract_biomarkers_per_channel, compute_contrast_per_channel
 from ensemble_connector import check_artifact_rejection, match_ictal_signatures, compute_confidence_index
+
+random.seed(42)
+np.random.seed(42)
+torch.manual_seed(42)
+if torch.cuda.is_available():
+    torch.cuda.manual_seed_all(42)
 
 def group_contiguous(indices, tol=2):
     if not indices: return []
@@ -32,10 +39,22 @@ def main():
     print_banner("CHB-MIT EEG SEIZURE DETECTION PIPELINE (v2)")
     
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Initializing Models on {device} (using dummy initialized weights)...")
+    print(f"Initializing Models on {device}...")
     cnn = CNN1DModel(in_channels=18).to(device)
     transformer = EEGTransformer(in_channels=18).to(device)
     unet = UNet1DModel(in_channels=18).to(device)
+
+    weight_files = {
+        'cnn': (cnn, 'weights_cnn.pth'),
+        'transformer': (transformer, 'weights_transformer.pth'),
+        'unet': (unet, 'weights_unet.pth'),
+    }
+    for name, (model, w_path) in weight_files.items():
+        if os.path.exists(w_path):
+            model.load_state_dict(torch.load(w_path, map_location=device, weights_only=True))
+            print(f"Loaded trained weights for {name} from {w_path}.")
+        else:
+            print(f"Warning: {w_path} not found. Using untrained random weights for {name}.")
     
     cnn.eval(); transformer.eval(); unet.eval()
 
@@ -58,7 +77,7 @@ def main():
     print("\n")
     
     # 3. Model Inference
-    print_banner("Running Ensemble Inference (Simulated)...")
+    print_banner("Running Ensemble Inference...")
     results = []
     
     with torch.no_grad():
@@ -80,12 +99,7 @@ def main():
             
             for j in range(len(w)):
                 idx = i + j
-                
-                # MOCK prediction logic: manually trigger high probability around the real seizure time
-                if 1495 <= idx <= 1515: 
-                    p_c, p_t, p_u = 0.92, 0.88, 0.95
-                else:
-                    p_c, p_t, p_u = p_cnn[j], p_trans[j], p_unet[j]
+                p_c, p_t, p_u = p_cnn[j], p_trans[j], p_unet[j]
                 
                 P = 0.35 * p_c + 0.35 * p_t + 0.30 * p_u
                 votes = int(p_c > 0.5) + int(p_t > 0.5) + int(p_u > 0.5)
@@ -111,9 +125,12 @@ def main():
         # 5a. Time-Neighbor Baseline
         baseline_wins = get_temporal_baseline(windows, ep_start, fs_windows=0.5)
         print(f"Extracted {len(seiz_wins)} seizure windows, {len(baseline_wins)} baseline windows.")
+        if len(baseline_wins) == 0:
+            print("Skipping biomarker validation: no uncontaminated baseline windows available.")
+            continue
         
         # 5b. Extract Biomarkers
-        print("Extracting 7-Tier Biomarkers...")
+        print("Extracting 8 Biomarkers...")
         bio_seiz = extract_biomarkers_per_channel(seiz_wins)
         bio_base = extract_biomarkers_per_channel(baseline_wins)
         

@@ -49,13 +49,15 @@ def match_ictal_signatures(bio_window, baseline_stats):
         'support_ratio': channels_with_support / 18.0
     }
 
-def compute_confidence_index(ensemble_prob, model_agreement, contrasts, artifact_verdict, signature_match, n_biomarkers_total=7):
+def compute_confidence_index(ensemble_prob, model_agreement, contrasts, artifact_verdict, signature_match, n_biomarkers_total=8):
     if artifact_verdict[0] != 'PASS':
         return {
             'confidence_index': 0.0,
             'status': 'REJECTED',
             'reasoning': f"Artifact detected: {artifact_verdict[0]} — {artifact_verdict[1]['reason']}",
-            'artifact_type': artifact_verdict[0]
+            'artifact_type': artifact_verdict[0],
+            'focal_channels': [],
+            'reliable': False
         }
 
     A_norm = model_agreement / 3.0
